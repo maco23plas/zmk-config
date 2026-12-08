@@ -19,6 +19,21 @@ const AUTO_ORDER = ['claude-code', 'ollama', 'anthropic'];
 const MAX_CHARS = Number(process.env.MAX_TRANSCRIPT_CHARS || 800_000);
 
 /**
+ * 利用者が自分の Claude Code トークンを持ち込めるかどうか。
+ *   off      … 受け付けない（既定）。要約は常にサーバのアカウントで動く
+ *   optional … 渡されればその人の契約で、無ければサーバのアカウントで
+ *   required … 必ず各自のトークンで。サーバ所有者に課金が寄らない
+ * 人に共有して使わせるなら required にする。
+ */
+export function userTokenPolicy() {
+  const v = (process.env.USER_TOKENS || 'off').trim().toLowerCase();
+  return ['off', 'optional', 'required'].includes(v) ? v : 'off';
+}
+
+/** トークンを受け取れるエンジンか。 */
+const acceptsUserToken = (engine) => engine?.name === 'claude-code';
+
+/**
  * @param {string} [requested] 'auto' | 'none' | エンジン名
  * @returns {Promise<object|null>} null は「要約しない」
  */
@@ -46,7 +61,7 @@ export async function resolveEngine(requested) {
   return null;   // 何も無ければ文字起こしだけ返す
 }
 
-export async function summarize(input, { engine, onDelta, onStatus, signal } = {}) {
+export async function summarize(input, { engine, onDelta, onStatus, signal, userToken } = {}) {
   const transcript = segmentsToPlainText(input.segments);
   if (!transcript) throw new AppError('文字起こしが空でした。', 'EMPTY_TRANSCRIPT');
   if (transcript.length > MAX_CHARS) {
@@ -56,7 +71,45 @@ export async function summarize(input, { engine, onDelta, onStatus, signal } = {
       'TRANSCRIPT_TOO_LONG',
     );
   }
-  return engine.summarize(input, { onDelta, onStatus, signal });
+  return engine.summarize(input, { onDelta, onStatus, signal, userToken });
+}
+
+/**
+ * リクエストで渡されたトークンを、方針に照らして採否する。
+ * @returns {string|undefined} 実際に使うトークン
+ * @throws {AppError} required なのに無い / 受け取れないエンジン
+ */
+export function vetUserToken(token, engine) {
+  const policy = userTokenPolicy();
+  const given = typeof token === 'string' ? token.trim() : '';
+
+  if (policy === 'off') return undefined;       // 渡されても黙って捨てる
+
+  if (!acceptsUserToken(engine)) {
+    if (policy === 'required') {
+      throw new AppError(
+        'このサーバは各自の Claude Code トークンでのみ要約します。要約エンジンは claude-code を選んでください。',
+        'USER_TOKEN_ENGINE_MISMATCH',
+      );
+    }
+    return undefined;
+  }
+
+  if (!given) {
+    if (policy === 'required') {
+      throw new AppError(
+        'このサーバで要約するには、ご自身の Claude Code トークンが必要です。'
+        + '手元で `claude setup-token` を実行して発行し、画面の入力欄に貼ってください。',
+        'USER_TOKEN_REQUIRED',
+      );
+    }
+    return undefined;
+  }
+
+  if (given.length < 20 || /\s/.test(given)) {
+    throw new AppError('トークンの形式が正しくないようです。', 'USER_TOKEN_MALFORMED');
+  }
+  return given;
 }
 
 /** 画面や doctor に出す、使える要約エンジンの一覧。 */
@@ -67,5 +120,10 @@ export async function describeEngines() {
   }
   let active = null;
   try { active = (await resolveEngine())?.name ?? 'none'; } catch { active = null; }
-  return { active, requested: process.env.SUMMARY_PROVIDER || 'auto', engines: out };
+  return {
+    active,
+    requested: process.env.SUMMARY_PROVIDER || 'auto',
+    engines: out,
+    userTokens: userTokenPolicy(),
+  };
 }

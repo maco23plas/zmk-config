@@ -8,7 +8,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -228,6 +228,31 @@ test('要約なしで取った後、同じ動画の要約だけ後から足せ�
     /偽CLIが返した要約です/,
   );
   assert.equal(after.at(-1).summarized, true);
+});
+
+test('既定(USER_TOKENS=off)では、渡されたトークンを使わない', async () => {
+  const events = await digest({
+    url: 'https://youtu.be/ggggggggggg', engine: 'claude-code',
+    token: 'user-token-aaaaaaaaaaaaaaaaaaaa-1234', fresh: true,
+  });
+  const summary = events.filter((e) => e.type === 'summary').map((e) => e.delta).join('');
+  assert.match(summary, /TOKEN_TAIL:none/, 'off なのにトークンが子プロセスへ渡っている');
+  assert.equal(events.at(-1).billedTo, 'server');
+});
+
+test('トークンは応答にもキャッシュにも残らない', async () => {
+  const token = 'user-token-bbbbbbbbbbbbbbbbbbbb-5678';
+  const events = await digest({
+    url: 'https://youtu.be/hhhhhhhhhhh', engine: 'claude-code', token, fresh: true,
+  });
+  const raw = JSON.stringify(events);
+  assert.ok(!raw.includes(token), '応答にトークンが混ざっている');
+
+  const files = await readdir(cacheDir);
+  for (const f of files) {
+    const body = await readFile(join(cacheDir, f), 'utf8');
+    assert.ok(!body.includes(token), `キャッシュ ${f} にトークンが書かれている`);
+  }
 });
 
 test('存在しない要約エンジンを指定したら断る', async () => {

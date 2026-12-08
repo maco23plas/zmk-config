@@ -6,7 +6,7 @@
 import { parseVideoId, AppError, estimateDuration } from './youtube.js';
 import { getTranscript, describeSetup } from './transcript.js';
 import { fetchOEmbed } from './oembed.js';
-import { summarize, resolveEngine, describeEngines } from './summarize.js';
+import { summarize, resolveEngine, describeEngines, vetUserToken } from './summarize.js';
 import * as cache from './cache.js';
 
 /** POST /api/digest  body: {url, fresh?} */
@@ -47,6 +47,7 @@ export async function handleDigest(req, res) {
     // 要約するか、どのエンジンでやるかを先に決める（課金の有無がここで決まる）
     const wantSummary = body?.summarize !== false;
     let engine = null;
+    let userToken;
     if (wantSummary) {
       engine = await resolveEngine(body?.engine);
       if (!engine) {
@@ -91,9 +92,12 @@ export async function handleDigest(req, res) {
       send('summary', { delta: hit.summary });
       summary = { text: hit.summary, provider: hit.engine, model: hit.model, usage: hit.usage, cost: hit.cost ?? 0 };
     } else {
+      // トークンの採否は、実際にエンジンを呼ぶ直前に決める。
+      // ここで断っても、無料の文字起こしはすでに手元に届いている。
+      userToken = vetUserToken(body?.token, engine);
       send('status', { stage: 'summary', message: '要約を作っています…' });
       summary = await summarize({ segments, meta, source }, {
-        engine,
+        engine, userToken,
         signal: controller.signal,
         onStatus: (message) => send('status', { stage: 'summary', message }),
         onDelta: (delta) => send('summary', { delta }),
@@ -116,6 +120,7 @@ export async function handleDigest(req, res) {
       engine: summary?.provider ?? null,
       engineLabel: engine?.label ?? null,
       free: engine ? engine.free : true,
+      billedTo: summary?.billedTo ?? null,
       model: summary?.model ?? null,
       usage: summary?.usage ?? null,
       cost: summary?.cost ?? 0,

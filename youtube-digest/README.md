@@ -46,6 +46,73 @@ SUMMARY_PROVIDER=anthropic     # Anthropic API。品質は最上だが従量課�
 
 <br>
 
+## 誰のアカウントで要約するか
+
+`claude-code` エンジンは、既定ではそのマシンで `claude` にログイン済みのアカウントで動きます。
+これは切り替えられますし、**人に共有して相手自身の契約で使わせる**こともできます。
+
+### 別のアカウントで動かす
+
+Claude Code は設定ディレクトリごとにログインを分けます
+（macOS の Keychain エントリもディレクトリに紐付きます）。
+
+```bash
+# 1) 専用のディレクトリを作ってログインしておく
+CLAUDE_CONFIG_DIR=~/.claude-digest claude /login
+
+# 2) .env でそれを指す
+CLAUDE_CONFIG_DIR=~/.claude-digest
+```
+
+対話ログインを避けたい（常駐サーバなど）なら、1年有効のトークンを使います。
+
+```bash
+claude setup-token          # → .env の CLAUDE_CODE_OAUTH_TOKEN に入れる
+```
+
+### 共有した相手に、相手の契約で使ってもらう
+
+`.env` に次を書くと、画面にトークン入力欄が出ます。
+
+```
+USER_TOKENS=required        # off（既定） / optional / required
+```
+
+相手は手元で `claude setup-token` を実行し、出てきたトークンを貼るだけです。
+要約は**その人のアカウントで実行され、その人の利用量として数えられます**。
+サーバ所有者には課金も利用量も寄りません。
+
+| | 動き |
+|---|---|
+| `off`（既定） | トークンは受け付けない。要約は常にサーバのアカウント |
+| `optional` | 渡されればその人の契約で、無ければサーバのアカウント |
+| `required` | 必ず各自のトークン。無ければ**文字起こしだけ**返して要約は断る |
+
+実装上の扱い:
+
+- トークンは**サーバに保存しません**。子プロセスの環境変数として渡すだけで、
+  ログにもキャッシュにも応答にも残しません（テストで検証しています）。
+- トークンを使うときは、サーバ側の `ANTHROPIC_API_KEY` などを**環境から取り除いてから**
+  渡します。Claude Code はそちらを優先してしまうためです。
+- 保存先は相手のブラウザの `localStorage` だけで、「消去」ボタンで消せます。
+
+> **注意（重要）**
+> トークンは Claude Code のログインと同等の資格情報です。他人のサーバに貼る行為は、
+> 相手を信用する前提になります。身内以外に公開するなら **HTTPS 必須**で、
+> そもそも各自が自分の手元でこのアプリを動かすほうが安全です（`git clone` → `npm start` だけ）。
+>
+> 逆に、**自分ひとりの契約を大勢に使わせる**（`USER_TOKENS=off` のまま URL を配る）のは、
+> 個人向けプランを複数人で共有することになるので避けてください。
+> 共有するなら `required` にして各自の契約を使わせるのが筋です。
+
+### トークンを一切やり取りしたくない場合
+
+「要約プロンプト付きでコピー」ボタンを使ってください。
+文字起こしと指示文がまとめてコピーされるので、各自が自分の claude.ai に貼るだけです。
+資格情報はどこにも渡りません。
+
+<br>
+
 ## まず知っておくこと：どこで動かすか
 
 **YouTube はデータセンターのIPを弾きます。** Vercel などに置いた `yt-dlp` は
@@ -137,6 +204,9 @@ vercel
 |---|---|---|
 | `SUMMARY_PROVIDER` | `auto` | `auto` / `claude-code` / `ollama` / `anthropic` / `none` |
 | `CLAUDE_CLI_PATH` | `claude` | `claude-code` が使うコマンド |
+| `CLAUDE_CONFIG_DIR` | — | 別アカウントのログインを使う |
+| `CLAUDE_CODE_OAUTH_TOKEN` | — | `claude setup-token` の値。非対話で動かす用 |
+| `USER_TOKENS` | `off` | `optional` / `required` で各自の契約を使わせる |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | |
 | `OLLAMA_MODEL` | `qwen2.5:7b` | |
 | `ANTHROPIC_API_KEY` | — | **`anthropic` を選んだときだけ必要（課金）** |
@@ -206,7 +276,7 @@ test/                npm test で通し試験
 ### テスト
 
 ```bash
-npm test          # 23件。偽の上流APIを立て、本物のコードを通して検証する
+npm test          # 30件。偽の上流APIを立て、本物のコードを通して検証する
 npm run test:ui   # 任意。ブラウザで画面を操作して確認（要 playwright）
 ```
 

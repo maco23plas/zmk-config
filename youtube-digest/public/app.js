@@ -14,6 +14,7 @@ const el = {
   download: $('download'), refresh: $('refresh'),
   historyBox: $('historyBox'), history: $('history'),
   engine: $('engine'), engineNote: $('engineNote'),
+  tokenRow: $('tokenRow'), token: $('token'), tokenClear: $('tokenClear'),
   setupLink: $('setupLink'), setupDialog: $('setupDialog'), setupBody: $('setupBody'),
 };
 
@@ -195,6 +196,7 @@ async function run(input, { fresh = false } = {}) {
   el.progressMsg.textContent = '文字起こしを取得しています…';
 
   const choice = el.engine.value;
+  const userToken = el.tokenRow.hidden ? '' : el.token.value.trim();
   let painting = false;
   const paintSummary = () => {
     if (painting) return;
@@ -214,6 +216,7 @@ async function run(input, { fresh = false } = {}) {
         url: raw, fresh,
         summarize: choice !== 'none',
         engine: choice === 'auto' || choice === 'none' ? undefined : choice,
+        token: userToken || undefined,
       }),
       signal: state.controller.signal,
     });
@@ -303,6 +306,7 @@ function showUsage(ev) {
     bits.push('文字起こしのみ（要約なし）');
   } else {
     if (ev.engineLabel) bits.push(ev.engineLabel);
+    if (ev.billedTo === 'user') bits.push('あなたの契約で実行');
     if (ev.model && ev.model !== 'claude-code') bits.push(ev.model);
   }
   if (ev.usage) {
@@ -542,9 +546,38 @@ async function initEngines() {
     // 選ばれているものが使えないなら auto に戻す
     if (el.engine.selectedOptions[0]?.disabled) el.engine.value = 'auto';
     el.engine.dataset.active = setup.summary?.active ?? 'none';
+    setupTokenField(setup.summary?.userTokens ?? 'off');
   } catch { /* 取れなくても既定のまま使える */ }
   noteEngine();
 }
+
+const TOKEN_KEY = 'ytd.token';
+
+/** サーバが各自のトークンを受け付ける設定のときだけ、入力欄を出す。 */
+function setupTokenField(policy) {
+  if (policy === 'off') { el.tokenRow.hidden = true; return; }
+  el.tokenRow.hidden = false;
+  el.tokenRow.dataset.policy = policy;
+  if (policy === 'required') el.token.required = true;
+  try {
+    const saved = localStorage.getItem(TOKEN_KEY);
+    if (saved) el.token.value = saved;
+  } catch { /* 保存が使えなくても手入力で使える */ }
+}
+
+el.token?.addEventListener('change', () => {
+  const v = el.token.value.trim();
+  try {
+    if (v) localStorage.setItem(TOKEN_KEY, v);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* 保存できなくても今回の実行には使える */ }
+});
+
+el.tokenClear?.addEventListener('click', () => {
+  el.token.value = '';
+  try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+  el.token.focus();
+});
 
 function noteEngine() {
   const v = el.engine.value;

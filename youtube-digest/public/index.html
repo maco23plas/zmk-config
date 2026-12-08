@@ -34,6 +34,17 @@
     </select>
     <span id="engineNote" class="engine-note"></span>
   </div>
+
+  <div class="token-row" id="tokenRow" hidden>
+    <label for="token">あなたの Claude Code トークン</label>
+    <input id="token" type="password" spellcheck="false" autocomplete="off"
+           placeholder="手元で `claude setup-token` を実行して発行した値">
+    <button type="button" class="ghost" id="tokenClear">消去</button>
+    <p class="token-note">
+      要約は<strong>あなたの契約</strong>で実行され、あなたの利用量として数えられます。
+      トークンはこのブラウザにだけ保存され、サーバには保存されません。
+    </p>
+  </div>
   <p class="hint" id="hint">watch / youtu.be / shorts / live のURL、動画IDのみでもOK。</p>
 
   <section id="progress" class="progress" hidden>
