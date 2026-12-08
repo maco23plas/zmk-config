@@ -13,6 +13,7 @@ const el = {
   segCount: $('segCount'), find: $('find'), findCount: $('findCount'),
   download: $('download'), refresh: $('refresh'),
   historyBox: $('historyBox'), history: $('history'),
+  engine: $('engine'), engineNote: $('engineNote'),
   setupLink: $('setupLink'), setupDialog: $('setupDialog'), setupBody: $('setupBody'),
 };
 
@@ -193,6 +194,7 @@ async function run(input, { fresh = false } = {}) {
   setStep('summary', 'pending');
   el.progressMsg.textContent = '文字起こしを取得しています…';
 
+  const choice = el.engine.value;
   let painting = false;
   const paintSummary = () => {
     if (painting) return;
@@ -208,7 +210,11 @@ async function run(input, { fresh = false } = {}) {
     const res = await fetch('/api/digest', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url: raw, fresh }),
+      body: JSON.stringify({
+        url: raw, fresh,
+        summarize: choice !== 'none',
+        engine: choice === 'auto' || choice === 'none' ? undefined : choice,
+      }),
       signal: state.controller.signal,
     });
 
@@ -293,13 +299,19 @@ function showMeta({ meta, source, cached, savedAt }) {
 
 function showUsage(ev) {
   const bits = [];
-  if (ev.model) bits.push(ev.model);
+  if (!ev.summarized) {
+    bits.push('文字起こしのみ（要約なし）');
+  } else {
+    if (ev.engineLabel) bits.push(ev.engineLabel);
+    if (ev.model && ev.model !== 'claude-code') bits.push(ev.model);
+  }
   if (ev.usage) {
     const u = ev.usage;
     bits.push(`入力 ${u.input.toLocaleString()} / 出力 ${u.output.toLocaleString()} トークン`);
     if (u.cacheRead) bits.push(`キャッシュ読み ${u.cacheRead.toLocaleString()}`);
-    if (u.estimatedUsd) bits.push(`約 $${u.estimatedUsd.toFixed(4)}`);
   }
+  // かかった費用をはっきり出す
+  if (ev.summarized) bits.push(ev.cost ? `約 $${ev.cost.toFixed(4)}` : '費用 $0');
   if (ev.elapsedMs) bits.push(`${(ev.elapsedMs / 1000).toFixed(1)} 秒`);
   if (ev.cached) bits.push('キャッシュから');
   if (ev.fellBackTo) bits.push(`※ ${ev.fellBackTo} で再実行`);
@@ -403,7 +415,9 @@ document.querySelectorAll('.tab').forEach((tab) => {
 
 document.querySelectorAll('[data-copy]').forEach((btn) => {
   btn.addEventListener('click', async () => {
-    const text = btn.dataset.copy === 'summary' ? state.summary : transcriptText();
+    const text = btn.dataset.copy === 'summary' ? state.summary
+      : btn.dataset.copy === 'prompt' ? promptText()
+      : transcriptText();
     if (!text) return;
     const label = btn.textContent;
     try {
@@ -418,6 +432,20 @@ document.querySelectorAll('[data-copy]').forEach((btn) => {
 
 const transcriptText = () =>
   state.segments.map((s) => `[${formatTime(s.start)}] ${s.text}`).join('\n');
+
+/** 自分のClaude（claude.ai / Claude Code）に貼るだけで要約できる形。追加課金なしの道。 */
+const promptText = () => [
+  '以下はYouTube動画の文字起こしです。[0:00] は再生位置の目印です。',
+  '次の見出しで日本語にまとめてください:「ひとことで」「要点（箇条書き5〜8個）」',
+  '「章立て（- [0:00] 見出し — 一行説明 の形式）」「用語・固有名詞」「結論と示唆」。',
+  '文字起こしに無いことは足さないでください。',
+  '',
+  state.meta?.title ? `タイトル: ${state.meta.title}` : null,
+  state.meta?.url ? `URL: ${state.meta.url}` : null,
+  '',
+  '--- 文字起こし ---',
+  transcriptText(),
+].filter((x) => x !== null).join('\n');
 
 el.download.addEventListener('click', () => {
   if (!state.meta) return;
@@ -492,10 +520,56 @@ el.setupLink.addEventListener('click', async (e) => {
   }
 });
 
+/* ───────────────────────── 要約エンジンの選択 ───────────────────────── */
+
+const ENGINE_KEY = 'ytd.engine';
+
+async function initEngines() {
+  try {
+    const saved = localStorage.getItem(ENGINE_KEY);
+    if (saved) el.engine.value = saved;
+  } catch { /* localStorage が使えなくても困らない */ }
+
+  try {
+    const { setup } = await (await fetch('/api/health')).json();
+    const byKey = Object.fromEntries((setup.summary?.engines ?? []).map((e) => [e.key, e]));
+    for (const opt of el.engine.options) {
+      const info = byKey[opt.value];
+      if (!info) continue;                       // auto / none は常に選べる
+      opt.disabled = !info.available;
+      if (!info.available) opt.textContent += '（未設定）';
+    }
+    // 選ばれているものが使えないなら auto に戻す
+    if (el.engine.selectedOptions[0]?.disabled) el.engine.value = 'auto';
+    el.engine.dataset.active = setup.summary?.active ?? 'none';
+  } catch { /* 取れなくても既定のまま使える */ }
+  noteEngine();
+}
+
+function noteEngine() {
+  const v = el.engine.value;
+  const active = el.engine.dataset.active ?? '';
+  const paid = v === 'anthropic';
+  el.engineNote.className = `engine-note ${paid ? 'paid' : 'free'}`;
+  el.engineNote.textContent =
+    v === 'none' ? '費用 $0 — 文字起こしだけ取得します'
+    : paid ? '従量課金 — 10分の動画で $0.05 前後かかります'
+    : v === 'auto' ? (active === 'anthropic'
+        ? '無料の手段が無いため Anthropic API（従量課金）を使います'
+        : active === 'none'
+          ? '要約エンジンが無いため文字起こしのみになります'
+          : '費用 $0')
+    : '費用 $0';
+  try { localStorage.setItem(ENGINE_KEY, v); } catch { /* 保存できなくてもよい */ }
+}
+
+el.engine.addEventListener('change', noteEngine);
+
 /* ───────────────────────── 起動 ───────────────────────── */
 
 loadYouTubeApi();
 loadHistory();
+await initEngines();
 
 const fromHash = location.hash.slice(1);
 if (/^[A-Za-z0-9_-]{11}$/.test(fromHash)) {

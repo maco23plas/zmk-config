@@ -40,6 +40,8 @@ before(async () => {
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${fake.port}`,
       CACHE_DIR: cacheDir,
       SUBTITLE_LANGS: 'ja,en',
+      SUMMARY_PROVIDER: 'anthropic',
+      CLAUDE_CLI_PATH: join(ROOT, 'test/fake-claude-cli.sh'),
     },
   });
   child.stderr.on('data', (d) => process.stderr.write(`[server] ${d}`));
@@ -117,6 +119,10 @@ test('POST /api/digest が 文字起こし → 要約 を順に流す', async ()
   assert.equal(done.usage.output, 980);
   assert.equal(done.usage.cacheWrite, 3900);
   assert.ok(done.usage.estimatedUsd > 0, '概算コストが出ていない');
+  assert.equal(done.cost, done.usage.estimatedUsd);
+  assert.equal(done.free, false, 'anthropic は有料と報告されるべき');
+  assert.equal(done.summarized, true);
+  assert.equal(done.engine, 'anthropic');
   assert.equal(done.truncated, false);
 });
 
@@ -184,6 +190,61 @@ test('GET /api/history に処理済みの動画が載る', async () => {
   const { items } = await (await fetch(`${base}/api/history`)).json();
   assert.ok(Array.isArray(items));
   assert.ok(items.some((i) => i.videoId === 'dQw4w9WgXcQ'), '履歴に載っていない');
+});
+
+test('summarize:false なら要約せず、費用ゼロで文字起こしだけ返す', async () => {
+  const events = await digest({ url: 'https://youtu.be/ccccccccccc', summarize: false });
+  assert.ok(events.some((e) => e.type === 'transcript'), '文字起こしが無い');
+  assert.equal(events.filter((e) => e.type === 'summary').length, 0, '要約が走ってしまった');
+  const done = events.at(-1);
+  assert.equal(done.summarized, false);
+  assert.equal(done.cost, 0);
+  assert.equal(done.free, true);
+  assert.equal(done.usage, null);
+});
+
+test('engine:"claude-code" が課金なしで要約を返す', async () => {
+  const events = await digest({ url: 'https://youtu.be/ddddddddddd', engine: 'claude-code' });
+  const summary = events.filter((e) => e.type === 'summary').map((e) => e.delta).join('');
+  assert.match(summary, /偽CLIが返した要約です/);
+  assert.match(summary, /## 章立て/);
+  const done = events.at(-1);
+  assert.equal(done.summarized, true);
+  assert.equal(done.engine, 'claude-code');
+  assert.equal(done.free, true);
+  assert.equal(done.cost, 0);
+  assert.equal(done.usage, null, '無料エンジンでトークン課金を報告してはいけない');
+});
+
+test('要約なしで取った後、同じ動画の要約だけ後から足せる', async () => {
+  const id = 'https://youtu.be/eeeeeeeeeee';
+  await digest({ url: id, summarize: false, fresh: true });
+
+  const after = await digest({ url: id, engine: 'claude-code' });
+  // 文字起こしはキャッシュから出るので取り直さない
+  assert.ok(after.some((e) => e.type === 'meta' && e.cached === true), 'キャッシュが使われていない');
+  assert.match(
+    after.filter((e) => e.type === 'summary').map((e) => e.delta).join(''),
+    /偽CLIが返した要約です/,
+  );
+  assert.equal(after.at(-1).summarized, true);
+});
+
+test('存在しない要約エンジンを指定したら断る', async () => {
+  const events = await digest({ url: 'https://youtu.be/fffffffffff', engine: 'gpt', fresh: true });
+  const err = events.find((e) => e.type === 'error');
+  assert.ok(err, 'error が来ていない');
+  assert.equal(err.code, 'BAD_SUMMARY_ENGINE');
+});
+
+test('GET /api/health が各要約エンジンの可否と有料かを返す', async () => {
+  const { setup } = await (await fetch(`${base}/api/health`)).json();
+  const byKey = Object.fromEntries(setup.summary.engines.map((e) => [e.key, e]));
+  assert.equal(byKey['claude-code'].free, true);
+  assert.equal(byKey.ollama.free, true);
+  assert.equal(byKey.anthropic.free, false);
+  assert.equal(byKey['claude-code'].available, true, '偽CLIが使える状態のはず');
+  assert.equal(setup.summary.active, 'anthropic');
 });
 
 /* ── helpers ── */

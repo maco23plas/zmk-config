@@ -72,7 +72,8 @@ export async function getTranscript(videoId, { onStatus, signal } = {}) {
 
   if (!whisper.enabled()) {
     throw new AppError(
-      '字幕が見つかりませんでした。音声から文字起こしするには .env の ENABLE_WHISPER=1 と OPENAI_API_KEY を設定してください。',
+      '字幕が見つかりませんでした。音声から文字起こしすることもできますが、OpenAI の従量課金が発生します'
+      + '（10分あたり約 $0.06）。使う場合は .env に ENABLE_WHISPER=1 と OPENAI_API_KEY を設定してください。',
       'NO_CAPTIONS',
     );
   }

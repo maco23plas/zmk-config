@@ -39,6 +39,8 @@ const child = spawn(process.execPath, ['server.js'], {
     SUPADATA_BASE_URL: `http://127.0.0.1:${fake.port}/v1`,
     ANTHROPIC_API_KEY: 'sk-ant-test', ANTHROPIC_BASE_URL: `http://127.0.0.1:${fake.port}`,
     CACHE_DIR: cacheDir,
+    SUMMARY_PROVIDER: 'anthropic',
+    CLAUDE_CLI_PATH: join(ROOT, 'test/fake-claude-cli.sh'),
   },
 });
 child.stderr.on('data', d => process.stderr.write(`[srv] ${d}`));
@@ -96,6 +98,16 @@ for (const theme of ['light', 'dark']) {
     check('要約内の [m:ss] がボタン化', seeks >= 5, `${seeks} 個`);
     check('生のMarkdown記号が残っていない',
       !(await page.locator('#summary').innerText()).includes('##'));
+
+    // ── 要約エンジンの選択と費用表示 ──
+    check('エンジン選択に無料の選択肢がある',
+      (await page.locator('#engine option[value="claude-code"]').count()) === 1
+      && (await page.locator('#engine option[value="none"]').count()) === 1);
+    check('使えないエンジンは選べない',
+      await page.locator('#engine option[value="ollama"]').isDisabled());
+    check('有料エンジン選択時は課金の注意が出る',
+      (await page.locator('#engineNote').innerText()).includes('従量課金'),
+      await page.locator('#engineNote').innerText());
 
     check('完了後に進捗パネルが消える',
       await page.locator('#progress').isHidden());
@@ -171,6 +183,39 @@ for (const theme of ['light', 'dark']) {
     check('キャッシュ表示バッジ', !(await page.locator('#cachedChip').isHidden()));
     check('履歴が出る', (await page.locator('#history li').count()) >= 1,
       `${await page.locator('#history li').count()} 件`);
+
+    // ── 無料パス: 要約なし ──
+    await page.selectOption('#engine', 'none');
+    check('「要約しない」で費用ゼロと表示',
+      (await page.locator('#engineNote').innerText()).includes('$0'),
+      await page.locator('#engineNote').innerText());
+    await page.fill('#url', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    await page.click('#refresh');
+    await waitDone(page);
+    check('要約なしで文字起こしだけ返る',
+      (await page.locator('#usage').innerText()).includes('要約なし')
+      && (await page.locator('#summary').innerText()).trim() === '',
+      await page.locator('#usage').innerText());
+
+    // ── 無料パス: claude-code ──
+    await page.selectOption('#engine', 'claude-code');
+    await page.click('#refresh');
+    await waitDone(page);
+    check('claude-code で要約でき、費用 $0 と出る',
+      (await page.locator('#summary').innerText()).includes('偽CLIが返した要約です')
+      && (await page.locator('#usage').innerText()).includes('費用 $0'),
+      await page.locator('#usage').innerText());
+
+    // ── 既存のClaudeに貼る用のコピー ──
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.click('[data-copy="prompt"]');
+    await page.waitForTimeout(300);
+    const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+    check('プロンプト付きコピーに指示と全文が入る',
+      clip.includes('次の見出しで日本語にまとめて') && clip.includes('[0:13]'),
+      `${clip.length} 文字`);
+
+    await page.selectOption('#engine', 'auto');
 
     // ── エラー表示 ──
     fake.setScenario('no-captions');

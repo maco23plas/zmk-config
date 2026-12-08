@@ -75,6 +75,14 @@ body {
 .searchbar button:hover { filter: brightness(1.07); }
 .searchbar button:disabled { opacity: .5; cursor: progress; }
 .hint { margin: 8px 2px 0; font-size: 12.5px; color: var(--muted); }
+.options { display: flex; align-items: center; gap: 8px; margin: 12px 2px 0; font-size: 12.5px; color: var(--muted); }
+.options select {
+  padding: 5px 9px; font-size: 12.5px; font-family: inherit; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+}
+.engine-note { font-size: 12px; }
+.engine-note.paid { color: var(--accent); }
+.engine-note.free { color: var(--ok); }
 
 /* ── progress ── */
 .progress {

@@ -1,12 +1,48 @@
 # YouTube Digest
 
-YouTube のリンクを投げると、**全文の文字起こし**と **Claude による要約**を返す Web アプリ。
+YouTube のリンクを投げると、**全文の文字起こし**と**要約**を返す Web アプリ。
 
-- 字幕（手動・自動）から全文を取り出す
-- 字幕が無い動画は**音声から文字起こし**（Whisper）
-- 要約は Claude がストリーミングで書き出す（一言 / 要点 / 章立て / 用語 / 結論）
+**既定の構成なら費用はかかりません。**
+
+- 字幕（手動・自動）から全文を取り出す — `yt-dlp` なので無料・無制限
+- 要約は手元の `claude` コマンド（Claude Code）に投げる — **既存の契約で動くので追加課金なし**
 - 章立ての `[2:35]` をクリックすると**その再生位置へ飛ぶ**
 - 全文検索、コピー、`.md` 保存、結果のキャッシュ
+
+課金が発生するのは、自分で有料のエンジンを選んだときだけです。
+画面にも `doctor` にも、どれが無料でどれが課金かを常に表示します。
+
+<br>
+
+## 費用
+
+| やること | 既定 | 費用 |
+|---|---|---|
+| 字幕の取得（ローカル・`yt-dlp`） | ● | **$0** |
+| 要約（`claude` コマンド＝Claude Code） | ● | **$0**（既存の契約の範囲） |
+| 要約（Ollama・ローカルLLM） | | **$0** |
+| 要約しない（文字起こしのみ） | | **$0** |
+| 要約（Anthropic API・Opus 5.5） | | 10分の動画で約 $0.05〜0.10 |
+| 要約（Anthropic API・Haiku 5.5） | | 10分の動画で約 $0.002 |
+| 字幕なし動画の音声起こし（Whisper） | 既定で**無効** | 10分あたり約 $0.06 |
+| 字幕の取得（デプロイ時の外部API） | | 事業者の料金 |
+
+要約エンジンは画面のプルダウンでも、`.env` の `SUMMARY_PROVIDER` でも切り替えられます。
+
+```
+SUMMARY_PROVIDER=auto          # 無料の手段から順に試す（既定）
+SUMMARY_PROVIDER=claude-code   # 手元の claude コマンド。追加課金なし
+SUMMARY_PROVIDER=ollama        # ローカルLLM。完全無料
+SUMMARY_PROVIDER=none          # 要約しない。文字起こしだけ
+SUMMARY_PROVIDER=anthropic     # Anthropic API。品質は最上だが従量課金
+```
+
+`auto` は **claude-code → ollama → anthropic** の順に探すので、
+放っておいて勝手に課金されることはありません。
+どれも無い場合は要約せず、文字起こしだけ返します。
+
+**APIキーを一切使いたくない場合**は、要約を `none` にして
+「要約プロンプト付きでコピー」ボタンを押し、自分の claude.ai に貼ってください。
 
 <br>
 
@@ -19,14 +55,13 @@ YouTube のリンクを投げると、**全文の文字起こし**と **Claude �
 | | ローカル実行 | デプロイ（Vercel 等） |
 |---|---|---|
 | 字幕の取得 | `yt-dlp`（**無料・無制限**） | 外部API（Supadata、**有料キーが必要**） |
-| 字幕が無い動画 | 音声DL → Whisper API | API 側の AI 生成（`mode=auto`） |
-| 必要なもの | Node 20+ / yt-dlp /（ffmpeg） | `SUPADATA_API_KEY` |
+| 字幕が無い動画 | 音声DL → Whisper（任意・有料） | API 側の AI 生成（`mode=auto`） |
+| 必要なもの | Node 20+ / yt-dlp | `SUPADATA_API_KEY` |
 | IPで弾かれる | しない（自宅IP） | しない（API事業者が代行） |
 
-どちらも要約には **Claude の認証**が要ります。
-
-> **まずはローカル実行を勧めます。** 無料で、回数制限が無く、
+> **ローカル実行なら完全に無料です。** 回数制限も無く、
 > YouTube 側の仕様変更にも `yt-dlp -U` だけで追従できます。
+> デプロイする場合だけ、字幕取得APIの料金がかかります。
 
 <br>
 
@@ -44,16 +79,25 @@ brew install ffmpeg          # Linux: apt install ffmpeg
 cp .env.example .env
 ```
 
-要約に使う Claude の認証は、どちらか一方で構いません。
+要約は、`claude` コマンドが入っていれば**それだけで動きます**（追加の設定もキーも不要）。
+入っていない場合の選択肢は次のとおりです。
 
 ```bash
-# A) ブラウザでサインイン（APIキーを作らなくてよい。推奨）
-npx -y @anthropic-ai/ant auth login
+# A) Claude Code を使う（推奨・追加課金なし）
+#    すでに claude コマンドがあるなら何もしなくてよい
 
-# B) APIキーを使う → .env の ANTHROPIC_API_KEY に書く
+# B) ローカルLLMを使う（完全無料・オフライン）
+ollama serve &
+ollama pull qwen2.5:7b
+
+# C) 要約しない（文字起こしだけ欲しい場合）
+#    .env に SUMMARY_PROVIDER=none
+
+# D) Anthropic API を使う（★従量課金）
+#    .env に SUMMARY_PROVIDER=anthropic と ANTHROPIC_API_KEY
 ```
 
-足りないものを確認して、起動します。
+足りないものと**かかる費用**を確認して、起動します。
 
 ```bash
 npm run doctor     # 何が揃っていて何が足りないかを一覧表示
@@ -91,15 +135,19 @@ vercel
 
 | 変数 | 既定 | 説明 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | — | 要約用。`ant auth login` 済みなら不要 |
+| `SUMMARY_PROVIDER` | `auto` | `auto` / `claude-code` / `ollama` / `anthropic` / `none` |
+| `CLAUDE_CLI_PATH` | `claude` | `claude-code` が使うコマンド |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | |
+| `OLLAMA_MODEL` | `qwen2.5:7b` | |
+| `ANTHROPIC_API_KEY` | — | **`anthropic` を選んだときだけ必要（課金）** |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | `claude-haiku-5-5` なら約 1/40 の費用 |
+| `CLAUDE_EFFORT` | `medium` | `low`〜`max`。上げると丁寧だが高くなる |
 | `TRANSCRIPT_PROVIDER` | `auto` | `auto` / `ytdlp` / `supadata` |
 | `SUPADATA_API_KEY` | — | `supadata` を使うときだけ必要 |
-| `ENABLE_WHISPER` | `1` | 字幕なし動画を音声から起こす |
+| `ENABLE_WHISPER` | `0` | **`1` にすると OpenAI に課金されます** |
 | `OPENAI_API_KEY` | — | Whisper 用 |
 | `WHISPER_MODEL` | `whisper-1` | **タイムスタンプが付くのは `whisper-1` だけ** |
 | `SUBTITLE_LANGS` | `ja,ja-JP,en,en-US` | 字幕の優先言語（先頭から探す） |
-| `CLAUDE_MODEL` | `claude-opus-5-5` | 要約モデル |
-| `CLAUDE_EFFORT` | `medium` | `low`〜`max`。上げると丁寧だが高くなる |
 | `MAX_TRANSCRIPT_CHARS` | `800000` | これを超えたら**切り捨てずに中断**する |
 | `CACHE` / `CACHE_DIR` / `CACHE_TTL_HOURS` | `1` / `.cache` / `720` | 結果の保存 |
 | `YTDLP_COOKIES_FROM_BROWSER` | — | `chrome` 等。ボット判定された時に効く |
@@ -122,10 +170,10 @@ YouTube 側の変更です。`pip install -U yt-dlp` で更新してください
 **要約が途中で止まる（デプロイ時）**
 関数の実行時間上限です。Vercel なら Pro 以上にするか、ローカル実行にしてください。
 
-**費用の目安**
-10分の動画1本で、Claude の要約が **$0.02〜0.06 程度**。
-画面右上に実際のトークン数と概算コストが出ます。
-字幕が無く Whisper を使う場合は、10分あたり **+$0.06** 程度かかります。
+**いつの間にか課金されていないか心配**
+`npm run doctor` が、どのエンジンが使われるかと有料かどうかを表示します。
+画面にも毎回「費用 $0」か実際の概算額が出ます。
+`SUMMARY_PROVIDER=none` にすれば、課金経路は完全に塞がります。
 
 <br>
 
@@ -141,7 +189,12 @@ lib/
     ytdlp.js         ローカル：字幕と音声の取得
     supadata.js      デプロイ：外部APIから字幕
     whisper.js       音声 → 文字起こし（25MB超は ffmpeg で分割）
-  summarize.js       Claude で要約（ストリーミング）
+  summarize.js       要約エンジンの選択（無料を優先）
+  summarizers/
+    prompt.js        どのエンジンでも共通の指示
+    claude-code.js   手元の claude コマンド（追加課金なし）
+    ollama.js        ローカルLLM（完全無料）
+    anthropic.js     Anthropic API（従量課金・唯一の課金経路）
   subtitles.js       json3 / vtt / srv1 / srv3 のパーサ
   youtube.js         URL解釈・整形（外部通信なし）
   oembed.js          タイトル等の補完（公開API・キー不要）
@@ -153,7 +206,7 @@ test/                npm test で通し試験
 ### テスト
 
 ```bash
-npm test          # 18件。偽の上流APIを立て、本物のコードを通して検証する
+npm test          # 23件。偽の上流APIを立て、本物のコードを通して検証する
 npm run test:ui   # 任意。ブラウザで画面を操作して確認（要 playwright）
 ```
 
@@ -171,13 +224,15 @@ URL → 動画ID
       │                              ↓
    見つからない                  [m:ss] を挟んだ全文
       ↓                              ↓
-   音声DL → Whisper ──────────→ Claude（ストリーミング）
+   音声DL → Whisper ──────────→ 要約エンジン（無料を優先）
                                      ↓
                             ブラウザへ SSE で逐次表示
 ```
 
-要約プロンプトは固定文、文字起こしは `cache_control` 付きで送っています。
-同じ動画を数分以内に作り直すと、入力の読み直しが約 1/10 の費用で済みます。
+文字起こしはキャッシュするので、「まず要約なしで取り、後から要約だけ足す」
+といった使い方をしても、字幕の取得は一度きりです。
+Anthropic API を選んだ場合のみ、文字起こしに `cache_control` を付けて
+作り直し時の読み直しを安くしています。
 
 <br>
 

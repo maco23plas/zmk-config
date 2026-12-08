@@ -23,6 +23,17 @@
            placeholder="https://www.youtube.com/watch?v=… を貼って Enter">
     <button id="go" type="submit">文字起こし</button>
   </form>
+  <div class="options">
+    <label for="engine">要約</label>
+    <select id="engine">
+      <option value="auto">自動（無料を優先）</option>
+      <option value="claude-code">Claude Code — 追加課金なし</option>
+      <option value="ollama">Ollama — ローカル・完全無料</option>
+      <option value="anthropic">Anthropic API — 従量課金</option>
+      <option value="none">要約しない — 文字起こしのみ</option>
+    </select>
+    <span id="engineNote" class="engine-note"></span>
+  </div>
   <p class="hint" id="hint">watch / youtu.be / shorts / live のURL、動画IDのみでもOK。</p>
 
   <section id="progress" class="progress" hidden>
@@ -60,6 +71,7 @@
         <div class="actions">
           <button type="button" class="ghost" data-copy="summary">要約をコピー</button>
           <button type="button" class="ghost" data-copy="transcript">全文をコピー</button>
+          <button type="button" class="ghost" data-copy="prompt" title="自分のClaude（claude.ai等）に貼るだけで要約できます">要約プロンプト付きでコピー</button>
           <button type="button" class="ghost" id="download">.md で保存</button>
           <button type="button" class="ghost" id="refresh" title="キャッシュを無視して作り直す">再取得</button>
         </div>

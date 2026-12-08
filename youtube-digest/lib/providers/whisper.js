@@ -21,8 +21,9 @@ const MODEL = () => process.env.WHISPER_MODEL || 'whisper-1';
 const LIMIT = 24 * 1024 * 1024;   // 25MB上限に対する安全マージン
 const CHUNK_SECONDS = 900;        // 15分
 
+// 課金が発生するので、明示的に 1 にしたときだけ有効にする
 export const enabled = () =>
-  process.env.ENABLE_WHISPER !== '0' && Boolean(process.env.OPENAI_API_KEY?.trim());
+  process.env.ENABLE_WHISPER === '1' && Boolean(process.env.OPENAI_API_KEY?.trim());
 
 /**
  * @param {{path:string, size:number, dir:string}} audio
