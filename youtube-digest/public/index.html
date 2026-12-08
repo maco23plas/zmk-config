@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube Digest — リンクを投げると文字起こしと要約</title>
+<meta name="description" content="YouTubeのURLを貼ると、字幕から全文の文字起こしを取り出し、Claudeが要点・章立て・結論を日本語でまとめます。">
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>📝</text></svg>">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <h1 class="brand"><span class="brand-mark">▶</span> YouTube Digest</h1>
+    <a class="ghost-link" id="setupLink" href="#" title="いまの設定を確認">設定状況</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <form id="form" class="searchbar" autocomplete="off">
+    <label class="sr-only" for="url">YouTubeのURL</label>
+    <input id="url" name="url" type="text" inputmode="url" spellcheck="false"
+           placeholder="https://www.youtube.com/watch?v=… を貼って Enter">
+    <button id="go" type="submit">文字起こし</button>
+  </form>
+  <div class="options">
+    <label for="engine">要約</label>
+    <select id="engine">
+      <option value="auto">自動（無料を優先）</option>
+      <option value="claude-code">Claude Code — 追加課金なし</option>
+      <option value="ollama">Ollama — ローカル・完全無料</option>
+      <option value="anthropic">Anthropic API — 従量課金</option>
+      <option value="none">要約しない — 文字起こしのみ</option>
+    </select>
+    <span id="engineNote" class="engine-note"></span>
+  </div>
+
+  <div class="token-row" id="tokenRow" hidden>
+    <label for="token">あなたの Claude Code トークン</label>
+    <input id="token" type="password" spellcheck="false" autocomplete="off"
+           placeholder="手元で `claude setup-token` を実行して発行した値">
+    <button type="button" class="ghost" id="tokenClear">消去</button>
+    <p class="token-note">
+      要約は<strong>あなたの契約</strong>で実行され、あなたの利用量として数えられます。
+      トークンはこのブラウザにだけ保存され、サーバには保存されません。
+    </p>
+  </div>
+  <p class="hint" id="hint">watch / youtu.be / shorts / live のURL、動画IDのみでもOK。</p>
+
+  <section id="progress" class="progress" hidden>
+    <div class="spinner" aria-hidden="true"></div>
+    <div class="progress-body">
+      <p id="progressMsg">準備しています…</p>
+      <ol class="steps" id="steps">
+        <li data-step="transcript">文字起こし</li>
+        <li data-step="summary">要約</li>
+      </ol>
+    </div>
+    <button type="button" id="cancel" class="ghost">中止</button>
+  </section>
+
+  <section id="error" class="banner error" hidden>
+    <strong id="errorTitle">エラー</strong>
+    <p id="errorMsg"></p>
+    <p id="errorHint" class="banner-hint" hidden></p>
+  </section>
+
+  <section id="result" class="result" hidden>
+    <div class="result-head">
+      <div class="player-col">
+        <div class="player-frame"><div id="player"></div></div>
+      </div>
+      <div class="meta-col">
+        <h2 id="title">—</h2>
+        <p class="meta-line">
+          <a id="channel" class="channel" href="#" target="_blank" rel="noopener"></a>
+          <span id="duration" class="chip"></span>
+          <span id="sourceChip" class="chip"></span>
+          <span id="cachedChip" class="chip chip-soft" hidden>保存済み</span>
+        </p>
+        <p class="meta-line small" id="usage"></p>
+        <div class="actions">
+          <button type="button" class="ghost" data-copy="summary">要約をコピー</button>
+          <button type="button" class="ghost" data-copy="transcript">全文をコピー</button>
+          <button type="button" class="ghost" data-copy="prompt" title="自分のClaude（claude.ai等）に貼るだけで要約できます">要約プロンプト付きでコピー</button>
+          <button type="button" class="ghost" id="download">.md で保存</button>
+          <button type="button" class="ghost" id="refresh" title="キャッシュを無視して作り直す">再取得</button>
+        </div>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" class="tab is-active" data-tab="summary" aria-selected="true">概要</button>
+      <button role="tab" class="tab" data-tab="transcript" aria-selected="false">
+        文字起こし <span id="segCount" class="count"></span>
+      </button>
+    </nav>
+
+    <div id="panel-summary" role="tabpanel" class="panel">
+      <article id="summary" class="markdown"></article>
+    </div>
+
+    <div id="panel-transcript" role="tabpanel" class="panel" hidden>
+      <div class="transcript-tools">
+        <input id="find" type="search" placeholder="全文を検索…" spellcheck="false">
+        <span id="findCount" class="count"></span>
+      </div>
+      <ol id="transcript" class="transcript"></ol>
+    </div>
+  </section>
+
+  <section id="historyBox" class="history" hidden>
+    <h2 class="history-title">最近の動画</h2>
+    <ul id="history" class="history-list"></ul>
+  </section>
+</main>
+
+<dialog id="setupDialog" class="dialog">
+  <h2>設定状況</h2>
+  <div id="setupBody" class="setup-body">読み込み中…</div>
+  <form method="dialog"><button class="ghost">閉じる</button></form>
+</dialog>
+
+<footer class="wrap foot">
+  <p>字幕は YouTube から取得し、要約は Claude が生成します。誤変換や要約の抜けが残ることがあります。</p>
+</footer>
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>
