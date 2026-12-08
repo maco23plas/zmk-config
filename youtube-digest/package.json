@@ -1,0 +1,20 @@
+{
+  "name": "youtube-digest",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "YouTubeのURLを投げると文字起こしと要約を返すWebアプリ",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "doctor": "node scripts/doctor.js",
+    "test": "node --test test/*.test.mjs",
+    "test:ui": "node test/ui-check.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0"
+  }
+}
